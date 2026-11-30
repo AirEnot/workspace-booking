@@ -25,5 +25,7 @@ def list_rooms(
         if ends_at <= starts_at or any(
             t.timestamp() % 1800 for t in (starts_at, ends_at)
         ):
-            raise HTTPException(422, "Нужен положительный интервал с шагом 30 минут")
+            raise HTTPException(
+                422, "Нужен положительный интервал с шагом 30 минут и более"
+            )
     return service.rooms_in_city(city, limit, offset, starts_at, ends_at)

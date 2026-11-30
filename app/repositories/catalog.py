@@ -1,10 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import not_, select
+from sqlalchemy.orm import Session, contains_eager
 
-from app.models.booking import Booking, Coworking, Room, RoomType
-from app.schemas.catalog import RoomResponse
+from app.models.booking import Booking, Coworking, Room
 
 
 class CatalogRepository:
@@ -18,29 +17,24 @@ class CatalogRepository:
         offset: int,
         starts_at: datetime | None = None,
         ends_at: datetime | None = None,
-    ) -> list[RoomResponse]:
+    ) -> list[Room]:
         query = (
-            select(
-                Room.id,
-                Room.name,
-                Coworking.name,
-                RoomType.name,
-                Room.capacity,
-                Room.hourly_rate,
-            )
-            .join_from(Room, Coworking)
-            .join_from(Room, RoomType)
+            select(Room)
+            .join(Room.coworking)
+            .join(Room.room_type)
+            .options(contains_eager(Room.coworking), contains_eager(Room.room_type))
             .where(Coworking.city == city, Coworking.is_active, Room.is_active)
             .order_by(Room.id)
             .limit(limit)
             .offset(offset)
         )
         if starts_at is not None and ends_at is not None:
-            overlapping = select(Booking.id).where(
+            overlapping_bookings = select(Booking.id).where(
                 Booking.room_id == Room.id,
                 Booking.status.in_(("pending", "confirmed")),
                 Booking.starts_at < ends_at,
                 Booking.ends_at > starts_at,
             )
-            query = query.where(~overlapping.exists())
-        return [RoomResponse(*row) for row in self.session.execute(query)]
+            has_overlapping_booking = overlapping_bookings.exists()
+            query = query.where(not_(has_overlapping_booking))
+        return list(self.session.scalars(query))

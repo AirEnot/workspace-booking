@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.repositories.catalog import CatalogRepository
+from app.services.catalog import CatalogService
 
 
 @pytest.fixture
@@ -94,12 +95,142 @@ def test_demo_availability(database: Engine) -> None:
     from app.scripts.seed import seed
 
     with Session(database) as session, session.begin():
+        session.execute(
+            text(
+                "INSERT INTO users(email, password_hash, full_name) "
+                "VALUES ('example@booking.invalid', 'x', 'Existing')"
+            )
+        )
         assert seed(session)
         assert not seed(session)
         repository = CatalogRepository(session)
+        result = CatalogService(repository).rooms_in_city(" Москва ", 20, 0)
+        assert [(r.name, r.coworking, r.room_type) for r in result] == [
+            ("Альфа", "Центр", "Переговорная"),
+            ("Бета", "Север", "Переговорная"),
+        ]
         t = datetime.fromisoformat("2030-06-12T10:00:00+03:00")
         hour = timedelta(hours=1)
         assert [
             r.name for r in repository.list_active("Москва", 20, 0, t, t + hour)
         ] == ["Бета"]
         assert len(repository.list_active("Москва", 20, 0, t + hour, t + 2 * hour)) == 2
+
+
+def test_personal_bookings_api(
+    database: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+
+    from app.db.session import get_session
+    from app.main import app
+    from app.models.booking import Room
+    from app.scripts.seed import seed
+
+    with Session(database) as session, session.begin():
+        seed(session)
+        room_id = session.scalars(select(Room.id).order_by(Room.id)).first()
+
+    def test_session() -> Iterator[Session]:
+        with Session(database) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = test_session
+    try:
+        with TestClient(app) as client:
+            path = "/api/v1/bookings"
+            assert client.get(path).status_code == 401
+            monkeypatch.setenv("JWT_SECRET", "test-signing-key-" * 3)
+            tokens = []
+            alice = ("alice@example.com", "demo-password")
+            bob = ("bob@example.com", "demo-password")
+            for email, password in (alice, bob):
+                assert (
+                    client.post(
+                        "/api/v1/auth/register",
+                        json={
+                            "email": email,
+                            "password": password,
+                            "full_name": "Test",
+                        },
+                    ).status_code
+                    == 201
+                )
+                res = client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
+                assert res.status_code == 200
+                assert res.json()["expires_in"] == 1800
+                tokens.append({"Authorization": "Bearer " + res.json()["access_token"]})
+            alice_headers, bob_headers = tokens
+            assert (
+                client.post(
+                    "/api/v1/auth/login",
+                    json={"email": alice[0], "password": "incorrect-password"},
+                ).status_code
+                == 401
+            )
+            start = (datetime.now(UTC) + timedelta(days=7)).replace(
+                hour=12, minute=0, second=0, microsecond=0
+            )
+
+            def interval(hours: int) -> dict[str, str]:
+                return {
+                    "starts_at": (start + timedelta(hours=hours)).isoformat(),
+                    "ends_at": (start + timedelta(hours=hours + 1)).isoformat(),
+                }
+
+            payload = {"room_id": room_id, **interval(0)}
+            created = client.post(path, json=payload, headers=alice_headers)
+            assert created.status_code == 201
+            assert created.json()["total_amount"] == "800.00"
+            detail = f"{path}/{created.json()['id']}"
+            assert (
+                client.post(path, json=payload, headers=bob_headers).status_code == 409
+            )
+            assert client.get(detail, headers=bob_headers).status_code == 404
+            assert (
+                client.patch(detail, json=interval(1), headers=bob_headers).status_code
+                == 404
+            )
+            assert (
+                client.post(detail + "/cancel", headers=bob_headers).status_code == 404
+            )
+            assert client.get(path, headers=bob_headers).json() == []
+            assert client.get(path, headers=alice_headers).json() == [created.json()]
+            assert (
+                client.post(
+                    path, json={**payload, **interval(1)}, headers=bob_headers
+                ).status_code
+                == 201
+            )
+            assert (
+                client.patch(
+                    detail, json=interval(1), headers=alice_headers
+                ).status_code
+                == 409
+            )
+            assert client.get(detail, headers=alice_headers).json() == created.json()
+            assert (
+                client.patch(
+                    detail, json=interval(2), headers=alice_headers
+                ).status_code
+                == 200
+            )
+            cancelled = client.post(detail + "/cancel", headers=alice_headers)
+            assert cancelled.json()["status"] == "cancelled"
+            assert (
+                client.post(detail + "/cancel", headers=alice_headers).json()
+                == cancelled.json()
+            )
+            assert (
+                client.post(
+                    path, json={**payload, **interval(2)}, headers=bob_headers
+                ).status_code
+                == 201
+            )
+    finally:
+        del app.dependency_overrides[get_session]

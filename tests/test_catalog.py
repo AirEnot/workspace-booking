@@ -19,7 +19,16 @@ def test_catalog_route() -> None:
             ends_at: datetime | None,
         ) -> list[Room]:
             assert (city, limit, offset) == (" Москва ", 20, 0)
-            return [Room(1, "Альфа", "Центр", "Кабинет", 2, Decimal("800.00"))]
+            return [
+                Room(
+                    id=1,
+                    name="Альфа",
+                    coworking="Центр",
+                    room_type="Кабинет",
+                    capacity=2,
+                    hourly_rate=Decimal("800.00"),
+                )
+            ]
 
     app.dependency_overrides[get_catalog_service] = Catalog
     try:
