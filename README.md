@@ -4,7 +4,13 @@
 
 ## Запуск
 
-Из корня проекта выполните `docker compose up --build -d`. Сервис API применяет миграции после готовности PostgreSQL. Откройте [Swagger UI](http://localhost:8000/docs) и вызовите `GET /api/v1/rooms?city=Москва`. На пустой базе ответ — пустой список. Для просмотра схемы используйте `docker compose exec db psql -U booking -d booking`, затем команду psql `\d+ bookings`.
+Из корня проекта один раз создайте ключ подписи для локального запуска (файл `.env` игнорируется Git):
+
+```sh
+touch .env && (grep -q "^JWT_SECRET=" .env || printf "\nJWT_SECRET=%s\n" "$(openssl rand -hex 32)" >> .env)
+```
+
+Затем выполните `docker compose up --build -d`. Сервис API применяет миграции после готовности PostgreSQL. Откройте [Swagger UI](http://localhost:8000/docs) и вызовите `GET /api/v1/rooms?city=Москва`. На пустой базе ответ — пустой список. Для просмотра схемы используйте `docker compose exec db psql -U booking -d booking`, затем команду psql `\d+ bookings`.
 
 ## Первое знакомство с PostgreSQL
 
@@ -182,7 +188,7 @@ uv run pre-commit run --all-files
 
 ## Личные бронирования
 
-В Swagger выполните `POST /api/v1/auth/register` с полями `email`, `full_name`, `password` (8–128 символов ASCII). Нажмите **Authorize** и введите email в поле username, затем пароль. Локальная версия использует HTTP Basic. Пароли хранятся как scrypt-хеши с индивидуальной солью. Для сетевого развёртывания HTTP Basic требует HTTPS.
+Зарегистрируйтесь через `POST /api/v1/auth/register` и передайте email и пароль в JSON на `POST /api/v1/auth/login`. В Swagger нажмите **Authorize** и вставьте значение `access_token` без префикса. Клиент отправляет `Authorization: Bearer <access_token>`. Через 30 минут JWT истекает и API возвращает 401. Для продолжения войдите снова. При сетевом развёртывании используйте HTTPS. Для запуска API через uvicorn вне Docker экспортируйте JWT_SECRET из .env в окружение процесса. Смена ключа делает ранее выданные токены недействительными.
 
 | Метод под /api/v1 | Действие |
 |---|---|

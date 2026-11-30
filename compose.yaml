@@ -17,6 +17,7 @@ services:
   api:
     build: .
     environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env as described in README.md}
       DATABASE_URL: postgresql+psycopg://booking:booking@db/booking
     depends_on:
       db:

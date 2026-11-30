@@ -51,5 +51,5 @@ class UserService:
             ):
                 return user
         raise HTTPException(
-            401, "Неверные учётные данные", headers={"WWW-Authenticate": "Basic"}
+            401, "Неверные учётные данные", headers={"WWW-Authenticate": "Bearer"}
         )
