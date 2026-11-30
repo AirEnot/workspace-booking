@@ -16,7 +16,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -76,6 +76,8 @@ class Room(Base):
     )
     coworking_id: Mapped[int] = mapped_column(BigInteger(), ForeignKey("coworkings.id"))
     room_type_id: Mapped[int] = mapped_column(BigInteger(), ForeignKey("room_types.id"))
+    coworking: Mapped[Coworking] = relationship()
+    room_type: Mapped[RoomType] = relationship()
     name: Mapped[str] = mapped_column(Text())
     capacity: Mapped[int] = mapped_column(Integer())
     hourly_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2))

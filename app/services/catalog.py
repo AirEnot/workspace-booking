@@ -16,6 +16,7 @@ class CatalogService:
         starts_at: datetime | None = None,
         ends_at: datetime | None = None,
     ) -> list[RoomResponse]:
-        return self.repository.list_active(
+        rooms = self.repository.list_active(
             city.strip(), limit, offset, starts_at, ends_at
         )
+        return [RoomResponse.model_validate(room) for room in rooms]

@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,12 +14,12 @@ from app.models.booking import Booking, Coworking, Room, RoomType, User
 def seed(session: Session) -> bool:
     if any(
         session.scalar(select(model.id).limit(1)) is not None
-        for model in (Coworking, RoomType, User)
+        for model in (Coworking, RoomType)
     ):
         return False
     office = RoomType(name="Переговорная")
     user = User(
-        email="example@booking.invalid",
+        email=f"demo-{uuid4().hex}@booking.invalid",
         full_name="Демо",
         password_hash="!",
         is_active=False,
