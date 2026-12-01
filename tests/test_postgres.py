@@ -436,3 +436,82 @@ def test_payment_cancel_race(database: Engine) -> None:
             )
         )
         assert statuses == (["refunded"] if payment_created else [])
+
+
+def test_revenue_report(database: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    from decimal import Decimal
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+
+    from app.db.session import get_session
+    from app.main import app
+    from app.models.booking import Booking, User
+    from app.scripts.seed import seed
+    from app.services.bookings import BookingService
+    from app.services.tokens import issue_access_token
+
+    monkeypatch.setenv("JWT_SECRET", "report-test-key-" * 3)
+    with Session(database) as session:
+        seed(session)
+        b = session.scalars(select(Booking)).one()
+        owner, booking_id = b.user_id, b.id
+        user = session.get_one(User, owner)
+        user.is_active = True
+        session.commit()
+        service = BookingService(session)
+        service.pay(owner, booking_id)
+        service.cancel(owner, booking_id)
+        session.execute(
+            text(
+                "UPDATE payments SET paid_at='2028-11-01 00:00+03', refunded_at='2028-12-01 00:00+03'"
+            )
+        )
+        session.commit()
+
+    def sessions() -> Iterator[Session]:
+        with Session(database) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = sessions
+    try:
+        with TestClient(app) as client:
+            path = "/api/v1/admin/reports/revenue"
+            headers = {"Authorization": "Bearer " + issue_access_token(owner)}
+            nov, dec, jan = (
+                "2028-11-01T00:00:00+03:00",
+                "2028-12-01T00:00:00+03:00",
+                "2029-01-01T00:00:00+03:00",
+            )
+            params = {"starts_at": nov, "ends_at": dec}
+            assert client.get(path, params=params).status_code == 401
+            assert client.get(path, params=params, headers=headers).status_code == 403
+            with Session(database) as session, session.begin():
+                session.get_one(User, owner).role = "admin"
+            for start, end, count, received, returned in [
+                (nov, dec, 1, 800, 0),
+                (dec, jan, 0, 0, 800),
+                (nov, jan, 1, 800, 800),
+            ]:
+                response = client.get(
+                    path, params={"starts_at": start, "ends_at": end}, headers=headers
+                )
+                assert response.status_code == 200
+                rows = {r["coworking_name"]: r for r in response.json()}
+                row = rows["Центр"]
+                assert row["payment_count"] == count
+                assert Decimal(row["receipts"]) == received
+                assert Decimal(row["refunds"]) == returned
+                assert Decimal(row["net"]) == received - returned
+                assert (
+                    rows["Север"]["payment_count"] == 0
+                    and Decimal(rows["Север"]["net"]) == 0
+                )
+            assert (
+                client.get(
+                    path, params={"starts_at": dec, "ends_at": nov}, headers=headers
+                ).status_code
+                == 422
+            )
+    finally:
+        del app.dependency_overrides[get_session]

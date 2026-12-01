@@ -1,12 +1,14 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime
 
 from app.api.deps import DB, require_admin
 from app.schemas.admin import (
     AdminBooking,
     AdminRoom,
     BranchChoice,
+    BranchRevenue,
     Choice,
     RoomCreate,
     RoomUpdate,
@@ -60,3 +62,10 @@ def delete_room(room_id: int, db: DB) -> None:
 @router.get("/bookings")
 def bookings(db: DB, limit: Limit = 20, offset: Offset = 0) -> list[AdminBooking]:
     return AdminService(db).bookings(limit, offset)
+
+
+@router.get("/reports/revenue")
+def revenue(
+    db: DB, starts_at: AwareDatetime, ends_at: AwareDatetime
+) -> list[BranchRevenue]:
+    return AdminService(db).revenue(starts_at, ends_at)

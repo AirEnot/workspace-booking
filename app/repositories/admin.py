@@ -1,7 +1,10 @@
-from sqlalchemy import select
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import RowMapping, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models.booking import Booking, Coworking, Room, RoomType
+from app.models.booking import Booking, Coworking, Payment, Room, RoomType
 
 
 class AdminRepository:
@@ -40,3 +43,31 @@ class AdminRepository:
 
     def types(self) -> list[RoomType]:
         return list(self.session.scalars(select(RoomType).order_by(RoomType.id)))
+
+    def revenue(self, starts_at: datetime, ends_at: datetime) -> list[RowMapping]:
+        paid_in_period = (Payment.paid_at >= starts_at) & (Payment.paid_at < ends_at)
+        refunded_in_period = (Payment.refunded_at >= starts_at) & (
+            Payment.refunded_at < ends_at
+        )
+        zero = Decimal("0.00")
+        receipts = func.coalesce(func.sum(Payment.amount).filter(paid_in_period), zero)
+        refunds = func.coalesce(
+            func.sum(Payment.amount).filter(refunded_in_period), zero
+        )
+        query = (
+            select(
+                Coworking.id.label("coworking_id"),
+                Coworking.name.label("coworking_name"),
+                func.count(Payment.id).filter(paid_in_period).label("payment_count"),
+                receipts.label("receipts"),
+                refunds.label("refunds"),
+                (receipts - refunds).label("net"),
+            )
+            .select_from(Coworking)
+            .outerjoin(Room, Room.coworking_id == Coworking.id)
+            .outerjoin(Booking, Booking.room_id == Room.id)
+            .outerjoin(Payment, Payment.booking_id == Booking.id)
+            .group_by(Coworking.id, Coworking.name)
+            .order_by(Coworking.id)
+        )
+        return list(self.session.execute(query).mappings())
