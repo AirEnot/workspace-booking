@@ -220,8 +220,26 @@ def test_personal_bookings_api(
                 ).status_code
                 == 200
             )
+            pay = detail + "/payments/mock"
+            assert (
+                client.get(detail + "/payment", headers=alice_headers).status_code
+                == 404
+            )
+            assert client.post(pay, headers=bob_headers).status_code == 404
+            paid = client.post(pay, headers=alice_headers)
+            assert paid.status_code == 200
+            assert paid.json()["status"] == "paid"
+            assert paid.json()["amount"] == "800.00"
+            assert client.post(pay, headers=alice_headers).json() == paid.json()
+            assert (
+                client.get(detail, headers=alice_headers).json()["status"]
+                == "confirmed"
+            )
             cancelled = client.post(detail + "/cancel", headers=alice_headers)
             assert cancelled.json()["status"] == "cancelled"
+            refund = client.get(detail + "/payment", headers=alice_headers).json()
+            assert refund["status"] == "refunded" and refund["refunded_at"]
+            assert client.post(pay, headers=alice_headers).status_code == 409
             assert (
                 client.post(detail + "/cancel", headers=alice_headers).json()
                 == cancelled.json()
@@ -353,3 +371,50 @@ def test_admin_rooms(database: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             assert client.get(f"admin/rooms/{unused}", headers=admin).status_code == 404
     finally:
         del app.dependency_overrides[get_session]
+
+
+def test_payment_cancel_race(database: Engine) -> None:
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from app.models.booking import Booking, Payment
+    from app.scripts.seed import seed
+    from app.services.bookings import BookingService
+
+    with Session(database) as session, session.begin():
+        seed(session)
+        booking = session.scalars(select(Booking)).one()
+        booking_id, user_id = booking.id, booking.user_id
+    barrier = Barrier(2)
+
+    def pay() -> bool:
+        with Session(database) as session:
+            barrier.wait(timeout=10)
+            try:
+                BookingService(session).pay(user_id, booking_id)
+            except HTTPException as exc:
+                assert exc.status_code == 409
+                return False
+            return True
+
+    def cancel() -> None:
+        with Session(database) as session:
+            barrier.wait(timeout=10)
+            BookingService(session).cancel(user_id, booking_id)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        paid = executor.submit(pay)
+        cancelled = executor.submit(cancel)
+        cancelled.result(timeout=15)
+        payment_created = paid.result(timeout=15)
+    with Session(database) as session:
+        assert (
+            session.scalar(select(Booking.status).where(Booking.id == booking_id))
+            == "cancelled"
+        )
+        statuses = list(
+            session.scalars(
+                select(Payment.status).where(Payment.booking_id == booking_id)
+            )
+        )
+        assert statuses == (["refunded"] if payment_created else [])

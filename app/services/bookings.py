@@ -2,12 +2,17 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.booking import Booking
+from app.models.booking import Booking, Payment
 from app.repositories.bookings import BookingRepository
-from app.schemas.bookings import BookingResponse, CreateBooking, Interval
+from app.schemas.bookings import (
+    BookingResponse,
+    CreateBooking,
+    Interval,
+    PaymentResponse,
+)
 
 
 def price(rate: Decimal, interval: Interval) -> Decimal:
@@ -79,13 +84,41 @@ class BookingService:
 
     def cancel(self, user_id: int, booking_id: int) -> BookingResponse:
         booking = self.owned(user_id, booking_id, lock=True)
+        try:
+            self.bookings.cancel(booking.id)
+            self.session.refresh(booking)
+            return self.save(booking)
+        except DBAPIError as exc:
+            self.session.rollback()
+            if getattr(exc.orig, "sqlstate", None) == "WB002":
+                raise HTTPException(409, "booking_already_started") from exc
+            raise
+
+    def pay(self, user_id: int, booking_id: int) -> PaymentResponse:
+        booking = self.owned(user_id, booking_id, lock=True)
         if booking.status == "cancelled":
-            return BookingResponse.model_validate(booking)
-        now = datetime.now(UTC)
-        if booking.starts_at <= now:
-            raise HTTPException(409, "booking_already_started")
+            raise HTTPException(409, "booking_not_payable")
+        existing = self.bookings.payment(booking.id)
+        if existing is not None:
+            return PaymentResponse.model_validate(existing)
+        payment = Payment(
+            booking_id=booking.id, amount=booking.total_amount, status="paid"
+        )
+        self.session.add(payment)
+        try:
+            self.session.flush()
+            result = PaymentResponse.model_validate(payment)
+            self.session.commit()
+            return result
+        except DBAPIError as exc:
+            self.session.rollback()
+            if getattr(exc.orig, "sqlstate", None) == "WB001":
+                raise HTTPException(409, "booking_not_payable") from exc
+            raise
+
+    def receipt(self, user_id: int, booking_id: int) -> PaymentResponse:
+        booking = self.owned(user_id, booking_id)
         payment = self.bookings.payment(booking.id)
-        if payment and payment.status == "paid":
-            payment.status, payment.refunded_at = "refunded", now
-        booking.status, booking.cancelled_at = "cancelled", now
-        return self.save(booking)
+        if payment is None:
+            raise HTTPException(404, "payment_not_found")
+        return PaymentResponse.model_validate(payment)
