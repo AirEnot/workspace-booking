@@ -69,3 +69,7 @@ test: db-up
 revision: migrate
 	@test -n "$(message)" || { echo 'Укажите message="описание миграции"'; exit 1; }
 	DATABASE_URL="$(LOCAL_DB)" uv run --locked alembic revision --autogenerate -m "$(message)"
+
+.PHONY: create-admin
+create-admin: env
+	$(COMPOSE) exec api python -m app.scripts.create_admin

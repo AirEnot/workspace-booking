@@ -2,7 +2,14 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class Interval(BaseModel):
@@ -38,3 +45,8 @@ class BookingResponse(BaseModel):
     hourly_rate_at_booking: Decimal
     total_amount: Decimal
     cancelled_at: datetime | None
+
+    @field_validator("starts_at", "ends_at", "cancelled_at")
+    @classmethod
+    def as_utc(cls, value: datetime | None) -> datetime | None:
+        return value.astimezone(UTC) if value is not None else None

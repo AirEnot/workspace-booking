@@ -1,6 +1,7 @@
 from hashlib import scrypt
 from hmac import compare_digest
 from secrets import token_bytes
+from typing import Literal
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -20,10 +21,13 @@ class UserService:
         self.session = session
         self.users = UserRepository(session)
 
-    def register(self, data: Registration) -> UserResponse:
+    def register(
+        self, data: Registration, *, role: Literal["user", "admin"] = "user"
+    ) -> UserResponse:
         salt = token_bytes(16)
         user = User(
             email=data.email.lower(),
+            role=role,
             full_name=data.full_name.strip(),
             password_hash=salt.hex()
             + ":"
