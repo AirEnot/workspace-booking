@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
 
@@ -69,9 +69,20 @@ def cancel_booking(booking_id: int, owner: Owner, db: DB) -> BookingResponse:
     return BookingService(db).cancel(owner, booking_id)
 
 
-@router.post("/bookings/{booking_id}/payments/mock")
-def pay_booking(booking_id: int, owner: Owner, db: DB) -> PaymentResponse:
-    return BookingService(db).pay(owner, booking_id)
+@router.post(
+    "/bookings/{booking_id}/payments/mock",
+    responses={402: {"description": "Демонстрационный отказ банка: payment_declined"}},
+)
+def pay_booking(
+    booking_id: int,
+    owner: Owner,
+    db: DB,
+    outcome: Annotated[
+        Literal["approved", "declined"],
+        Query(description="Результат демонстрационной попытки оплаты"),
+    ] = "approved",
+) -> PaymentResponse:
+    return BookingService(db).pay(owner, booking_id, decline=outcome == "declined")
 
 
 @router.get("/bookings/{booking_id}/payment")
