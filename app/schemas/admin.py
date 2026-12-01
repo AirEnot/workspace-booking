@@ -58,3 +58,12 @@ class AdminBooking(BookingResponse):
     full_name: str = Field(validation_alias=AliasPath("user", "full_name"))
     room_name: str = Field(validation_alias=AliasPath("room", "name"))
     coworking: str = Field(validation_alias=AliasPath("room", "coworking", "name"))
+
+
+class BranchRevenue(BaseModel):
+    coworking_id: int
+    coworking_name: str
+    payment_count: int
+    receipts: Decimal
+    refunds: Decimal
+    net: Decimal

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,6 +10,7 @@ from app.schemas.admin import (
     AdminBooking,
     AdminRoom,
     BranchChoice,
+    BranchRevenue,
     Choice,
     RoomCreate,
     RoomUpdate,
@@ -86,3 +89,11 @@ class AdminService:
             if getattr(exc.orig, "sqlstate", None) == "23503":
                 raise HTTPException(409, "room_has_bookings") from exc
             raise
+
+    def revenue(self, starts_at: datetime, ends_at: datetime) -> list[BranchRevenue]:
+        if starts_at >= ends_at:
+            raise HTTPException(422, "invalid_report_interval")
+        return [
+            BranchRevenue.model_validate(row)
+            for row in self.repo.revenue(starts_at, ends_at)
+        ]
