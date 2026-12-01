@@ -226,9 +226,27 @@ def test_personal_bookings_api(
                 == 404
             )
             assert client.post(pay, headers=bob_headers).status_code == 404
+            decline = {"outcome": "declined"}
+            assert (
+                client.post(pay, headers=bob_headers, params=decline).status_code == 404
+            )
+            rejected = client.post(pay, headers=alice_headers, params=decline)
+            assert rejected.status_code == 402
+            assert rejected.json() == {"detail": "payment_declined"}
+            assert (
+                client.get(detail, headers=alice_headers).json()["status"] == "pending"
+            )
+            assert (
+                client.get(detail + "/payment", headers=alice_headers).status_code
+                == 404
+            )
             paid = client.post(pay, headers=alice_headers)
             assert paid.status_code == 200
             assert paid.json()["status"] == "paid"
+            assert (
+                client.post(pay, headers=alice_headers, params=decline).json()
+                == paid.json()
+            )
             assert paid.json()["amount"] == "800.00"
             assert client.post(pay, headers=alice_headers).json() == paid.json()
             assert (

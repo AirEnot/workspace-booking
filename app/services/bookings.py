@@ -94,13 +94,19 @@ class BookingService:
                 raise HTTPException(409, "booking_already_started") from exc
             raise
 
-    def pay(self, user_id: int, booking_id: int) -> PaymentResponse:
+    def pay(
+        self, user_id: int, booking_id: int, *, decline: bool = False
+    ) -> PaymentResponse:
         booking = self.owned(user_id, booking_id, lock=True)
         if booking.status == "cancelled":
             raise HTTPException(409, "booking_not_payable")
         existing = self.bookings.payment(booking.id)
         if existing is not None:
             return PaymentResponse.model_validate(existing)
+        if booking.status != "pending" or booking.starts_at <= datetime.now(UTC):
+            raise HTTPException(409, "booking_not_payable")
+        if decline:
+            raise HTTPException(402, "payment_declined")
         payment = Payment(
             booking_id=booking.id, amount=booking.total_amount, status="paid"
         )
