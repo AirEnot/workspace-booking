@@ -24,3 +24,4 @@ class UserResponse(BaseModel):
     id: int
     email: str
     full_name: str
+    role: Literal["user", "admin"]

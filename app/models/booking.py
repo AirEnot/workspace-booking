@@ -108,6 +108,8 @@ class Booking(Base):
     )
     user_id: Mapped[int] = mapped_column(BigInteger(), ForeignKey("users.id"))
     room_id: Mapped[int] = mapped_column(BigInteger(), ForeignKey("rooms.id"))
+    room: Mapped[Room] = relationship()
+    user: Mapped[User] = relationship()
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(Text(), server_default=text("'pending'"))

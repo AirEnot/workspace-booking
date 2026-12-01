@@ -1,44 +1,20 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt import InvalidTokenError
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Query, Response
 
-from app.db.session import get_session
-from app.models.booking import User
+from app.api.deps import DB, CurrentUser, Owner
 from app.schemas.bookings import BookingResponse, CreateBooking, Interval
 from app.schemas.users import Login, Registration, TokenResponse, UserResponse
 from app.services.bookings import BookingService
-from app.services.tokens import ACCESS_LIFETIME, issue_access_token, read_user_id
+from app.services.tokens import ACCESS_LIFETIME, issue_access_token
 from app.services.users import UserService
 
 router = APIRouter()
-DB = Annotated[Session, Depends(get_session)]
-bearer = HTTPBearer(auto_error=False)
 
 
-def current_user_id(
-    db: DB, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
-) -> int:
-    unauthorized = HTTPException(
-        401,
-        "Требуется действующий access token",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    if credentials is None:
-        raise unauthorized
-    try:
-        user_id = read_user_id(credentials.credentials)
-    except InvalidTokenError as exc:
-        raise unauthorized from exc
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
-        raise unauthorized
-    return user_id
-
-
-Owner = Annotated[int, Depends(current_user_id)]
+@router.get("/users/me")
+def me(user: CurrentUser) -> UserResponse:
+    return UserResponse.model_validate(user)
 
 
 @router.post("/auth/register", status_code=201)

@@ -234,3 +234,122 @@ def test_personal_bookings_api(
             )
     finally:
         del app.dependency_overrides[get_session]
+
+
+def test_admin_rooms(database: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from fastapi.testclient import TestClient
+
+    from app.db.session import get_session
+    from app.main import app
+    from app.schemas.users import Registration
+    from app.scripts.seed import seed
+    from app.services.users import UserService
+
+    monkeypatch.setenv("JWT_SECRET", "admin-test-signing-key-" * 2)
+    credentials = {
+        "email": "admin@example.com",
+        "password": "admin-demo-password",
+        "full_name": "Admin",
+    }
+    with Session(database) as session:
+        seed(session)
+        UserService(session).register(
+            Registration.model_validate(credentials), role="admin"
+        )
+
+    def sessions() -> Iterator[Session]:
+        with Session(database) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = sessions
+    try:
+        with TestClient(app, base_url="http://testserver/api/v1/") as client:
+            customer = {**credentials, "email": "guest@example.com"}
+            assert (
+                client.post(
+                    "auth/register", json={**customer, "role": "admin"}
+                ).status_code
+                == 422
+            )
+            assert client.post("auth/register", json=customer).json()["role"] == "user"
+
+            def login(email: str) -> dict[str, str]:
+                token = client.post(
+                    "auth/login",
+                    json={"email": email, "password": credentials["password"]},
+                ).json()["access_token"]
+                return {"Authorization": "Bearer " + token}
+
+            admin, guest = login(credentials["email"]), login(customer["email"])
+            assert client.get("users/me", headers=admin).json()["role"] == "admin"
+            assert client.get("admin/rooms").status_code == 401
+            assert client.get("admin/bookings", headers=guest).status_code == 403
+            branch = client.get("admin/coworkings", headers=admin).json()[0]
+            kind = client.get("admin/room-types", headers=admin).json()[0]
+            data = {
+                "coworking_id": branch["id"],
+                "room_type_id": kind["id"],
+                "name": "Гамма",
+                "capacity": 4,
+                "hourly_rate": "600.00",
+            }
+            assert (
+                client.post("admin/rooms", headers=guest, json=data).status_code == 403
+            )
+            created = client.post("admin/rooms", headers=admin, json=data)
+            assert created.status_code == 201
+            assert (
+                client.post("admin/rooms", headers=admin, json=data).status_code == 409
+            )
+            room_id = created.json()["id"]
+            path = f"admin/rooms/{room_id}"
+            assert client.get(path, headers=admin).json()["room_type"] == kind["name"]
+            start = (datetime.now(UTC) + timedelta(days=3)).replace(
+                hour=12, minute=0, second=0, microsecond=0
+            )
+            booking = client.post(
+                "bookings",
+                headers=guest,
+                json={
+                    "room_id": room_id,
+                    "starts_at": start.isoformat(),
+                    "ends_at": (start + timedelta(hours=1)).isoformat(),
+                },
+            )
+            assert booking.status_code == 201
+            assert (
+                client.patch(
+                    path, headers=admin, json={"hourly_rate": "950", "is_active": False}
+                ).status_code
+                == 200
+            )
+            assert (
+                client.delete(path, headers=admin).json()["detail"]
+                == "room_has_bookings"
+            )
+            assert (
+                client.get("bookings", headers=guest).json()[0]["total_amount"]
+                == "600.00"
+            )
+            assert (
+                client.get("admin/bookings", headers=admin).json()[0]["room_name"]
+                == "Гамма"
+            )
+            assert room_id not in [
+                r["id"] for r in client.get("rooms", params={"city": "Москва"}).json()
+            ]
+            assert (
+                client.get("admin/rooms?is_active=false", headers=admin).json()[0]["id"]
+                == room_id
+            )
+            unused = client.post(
+                "admin/rooms", headers=admin, json={**data, "name": "Свободная"}
+            ).json()["id"]
+            assert (
+                client.delete(f"admin/rooms/{unused}", headers=admin).status_code == 204
+            )
+            assert client.get(f"admin/rooms/{unused}", headers=admin).status_code == 404
+    finally:
+        del app.dependency_overrides[get_session]
