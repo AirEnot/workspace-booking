@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models.booking import Booking, Coworking, Payment, Room
@@ -41,3 +41,6 @@ class BookingRepository:
         return self.session.scalar(
             select(Payment).where(Payment.booking_id == booking_id).with_for_update()
         )
+
+    def cancel(self, booking_id: int) -> None:
+        self.session.execute(text("CALL cancel_booking(:id)"), {"id": booking_id})

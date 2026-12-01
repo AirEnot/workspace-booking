@@ -50,3 +50,13 @@ class BookingResponse(BaseModel):
     @classmethod
     def as_utc(cls, value: datetime | None) -> datetime | None:
         return value.astimezone(UTC) if value is not None else None
+
+
+class PaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    booking_id: int
+    amount: Decimal
+    status: str
+    paid_at: datetime
+    refunded_at: datetime | None

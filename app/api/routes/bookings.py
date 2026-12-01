@@ -3,7 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response
 
 from app.api.deps import DB, CurrentUser, Owner
-from app.schemas.bookings import BookingResponse, CreateBooking, Interval
+from app.schemas.bookings import (
+    BookingResponse,
+    CreateBooking,
+    Interval,
+    PaymentResponse,
+)
 from app.schemas.users import Login, Registration, TokenResponse, UserResponse
 from app.services.bookings import BookingService
 from app.services.tokens import ACCESS_LIFETIME, issue_access_token
@@ -62,3 +67,13 @@ def move_booking(
 @router.post("/bookings/{booking_id}/cancel")
 def cancel_booking(booking_id: int, owner: Owner, db: DB) -> BookingResponse:
     return BookingService(db).cancel(owner, booking_id)
+
+
+@router.post("/bookings/{booking_id}/payments/mock")
+def pay_booking(booking_id: int, owner: Owner, db: DB) -> PaymentResponse:
+    return BookingService(db).pay(owner, booking_id)
+
+
+@router.get("/bookings/{booking_id}/payment")
+def payment_receipt(booking_id: int, owner: Owner, db: DB) -> PaymentResponse:
+    return BookingService(db).receipt(owner, booking_id)
