@@ -4,6 +4,7 @@ WORKDIR /srv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 COPY app ./app
+COPY frontend ./frontend
 COPY migrations ./migrations
 COPY alembic.ini .
 ENV PATH="/srv/.venv/bin:$PATH"

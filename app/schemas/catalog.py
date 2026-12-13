@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field
@@ -12,3 +13,8 @@ class RoomResponse(BaseModel):
     room_type: str = Field(validation_alias=AliasPath("room_type", "name"))
     capacity: int
     hourly_rate: Decimal
+
+
+class BusyInterval(BaseModel):
+    starts_at: datetime
+    ends_at: datetime

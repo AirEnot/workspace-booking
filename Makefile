@@ -2,7 +2,7 @@
 COMPOSE := docker compose
 LOCAL_DB := postgresql+psycopg://booking:booking@127.0.0.1:55432/booking
 
-.PHONY: up env doctor status logs db-up db-stop db-shell db-info tables schema migrate seed down dev-setup dev-api check test revision
+.PHONY: up env doctor status logs db-up db-stop db-shell db-info tables schema migrate seed down clean-db dev-setup dev-api check test revision
 
 # Create the local signing key once. Preserve existing settings and user sessions.
 env:
@@ -14,6 +14,7 @@ env:
 up: env
 	$(COMPOSE) up --build --wait --wait-timeout 180
 	$(COMPOSE) exec -T api python -m app.scripts.seed
+	@echo "Workspace Booking: http://127.0.0.1:8000/"
 	@echo "Swagger UI: http://127.0.0.1:8000/docs"
 
 doctor:
@@ -52,6 +53,9 @@ seed: env
 
 down: env
 	$(COMPOSE) down
+
+clean-db: env
+	$(COMPOSE) down --volumes
 
 dev-setup:
 	uv sync --locked

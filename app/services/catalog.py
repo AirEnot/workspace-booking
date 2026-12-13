@@ -1,7 +1,9 @@
 from datetime import datetime
 
+from fastapi import HTTPException
+
 from app.repositories.catalog import CatalogRepository
-from app.schemas.catalog import RoomResponse
+from app.schemas.catalog import BusyInterval, RoomResponse
 
 
 class CatalogService:
@@ -20,3 +22,16 @@ class CatalogService:
             city.strip(), limit, offset, starts_at, ends_at
         )
         return [RoomResponse.model_validate(room) for room in rooms]
+
+    def availability(
+        self, room_id: int, starts_at: datetime, ends_at: datetime
+    ) -> list[BusyInterval]:
+        if not self.repository.active_room_exists(room_id):
+            raise HTTPException(404, "room_not_found")
+        return [
+            BusyInterval(
+                starts_at=max(starts_at, booking.starts_at),
+                ends_at=min(ends_at, booking.ends_at),
+            )
+            for booking in self.repository.overlapping(room_id, starts_at, ends_at)
+        ]

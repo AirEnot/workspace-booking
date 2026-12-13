@@ -1,7 +1,13 @@
 from decimal import Decimal
 from typing import Annotated, Self
 
-from pydantic import AliasPath, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AliasPath,
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 
 from app.schemas.bookings import BookingResponse
 from app.schemas.catalog import RoomResponse
@@ -51,6 +57,27 @@ class Choice(BaseModel):
 class BranchChoice(Choice):
     city: str
     address: str
+    timezone: str
+
+
+class BranchCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Name
+    city: Name
+    address: str = Field(min_length=1, max_length=300)
+    timezone: str = Field(min_length=1, max_length=100)
+
+
+class RoomTypeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Name
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class RoomTypeChoice(Choice):
+    description: str | None
 
 
 class AdminBooking(BookingResponse):

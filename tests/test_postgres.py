@@ -322,8 +322,53 @@ def test_admin_rooms(database: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             assert client.get("users/me", headers=admin).json()["role"] == "admin"
             assert client.get("admin/rooms").status_code == 401
             assert client.get("admin/bookings", headers=guest).status_code == 403
-            branch = client.get("admin/coworkings", headers=admin).json()[0]
-            kind = client.get("admin/room-types", headers=admin).json()[0]
+            branch_payload = {
+                "name": "Новый филиал",
+                "city": "Москва",
+                "address": "Лесная, 1",
+                "timezone": "Europe/Moscow",
+            }
+            assert (
+                client.post(
+                    "admin/coworkings", headers=guest, json=branch_payload
+                ).status_code
+                == 403
+            )
+            assert (
+                client.post(
+                    "admin/coworkings",
+                    headers=admin,
+                    json={**branch_payload, "timezone": "Invalid/Zone"},
+                ).status_code
+                == 422
+            )
+            branch_response = client.post(
+                "admin/coworkings", headers=admin, json=branch_payload
+            )
+            assert branch_response.status_code == 201
+            branch = branch_response.json()
+            assert branch in client.get("admin/coworkings", headers=admin).json()
+            kind_payload = {
+                "name": "Кабинет",
+                "description": "Для индивидуальной работы",
+            }
+            assert (
+                client.post(
+                    "admin/room-types", headers=guest, json=kind_payload
+                ).status_code
+                == 403
+            )
+            kind_response = client.post(
+                "admin/room-types", headers=admin, json=kind_payload
+            )
+            assert kind_response.status_code == 201
+            kind = kind_response.json()
+            assert kind in client.get("admin/room-types", headers=admin).json()
+            duplicate = client.post(
+                "admin/room-types", headers=admin, json=kind_payload
+            )
+            assert duplicate.status_code == 409
+            assert duplicate.json()["detail"] == "room_type_name_in_use"
             data = {
                 "coworking_id": branch["id"],
                 "room_type_id": kind["id"],
