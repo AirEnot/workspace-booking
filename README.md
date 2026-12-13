@@ -38,16 +38,7 @@ PostgreSQL работает в сервисе `db`. Файлы базы сохр
 
 ## Модель данных
 
-```mermaid
-erDiagram
-    users ||--o{ bookings : creates
-    coworkings ||--o{ rooms : contains
-    room_types ||--o{ rooms : classifies
-    rooms ||--o{ room_equipment : has
-    equipment ||--o{ room_equipment : describes
-    rooms ||--o{ bookings : reserves
-    bookings ||--o| payments : settles
-```
+![ER-диаграмма Workspace Booking: восемь таблиц и связи между ними](docs/er-diagram.png)
 
 Адрес и часовой пояс принадлежат филиалу. Вместимость и действующий тариф принадлежат конкретному помещению. Тип помещения и вид оборудования можно использовать в нескольких филиалах. Составной ключ в `room_equipment` разрешает одну строку на пару «помещение — вид оборудования», а количество хранится отдельно. Внешние ключи сохраняют связи с историей бронирований. Признак `is_active` позволяет убрать помещение из выдачи.
 
