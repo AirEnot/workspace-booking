@@ -17,9 +17,10 @@ class CatalogService:
         offset: int,
         starts_at: datetime | None = None,
         ends_at: datetime | None = None,
+        equipment_ids: tuple[int, ...] = (),
     ) -> list[RoomResponse]:
         rooms = self.repository.list_active(
-            city.strip(), limit, offset, starts_at, ends_at
+            city.strip(), limit, offset, starts_at, ends_at, equipment_ids
         )
         return [RoomResponse.model_validate(room) for room in rooms]
 

@@ -8,7 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import engine
-from app.models.booking import Booking, Coworking, Room, RoomType, User
+from app.models.booking import (
+    Booking,
+    Coworking,
+    Equipment,
+    Room,
+    RoomEquipment,
+    RoomType,
+    User,
+)
 
 
 def seed(session: Session) -> bool:
@@ -25,6 +33,14 @@ def seed(session: Session) -> bool:
         is_active=False,
     )
     session.add_all([office, user])
+    equipment = {}
+    for name in ("Монитор", "Проектор"):
+        item = session.scalar(select(Equipment).where(Equipment.name == name))
+        if item is None:
+            item = Equipment(name=name)
+            session.add(item)
+        equipment[name] = item
+    session.flush()
     start = datetime.fromisoformat("2030-06-12T10:00:00+03:00")
     for name, branch, address in [
         ("Альфа", "Центр", "Ленинский, 10"),
@@ -44,7 +60,17 @@ def seed(session: Session) -> bool:
         )
         session.add(room)
         session.flush()
+        session.add(
+            RoomEquipment(
+                room_id=room.id, equipment_id=equipment["Монитор"].id, quantity=2
+            )
+        )
         if name == "Альфа":
+            session.add(
+                RoomEquipment(
+                    room_id=room.id, equipment_id=equipment["Проектор"].id, quantity=1
+                )
+            )
             session.add(
                 Booking(
                     user_id=user.id,

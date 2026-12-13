@@ -28,3 +28,8 @@ dialog.with-calendar { width: min(850px, calc(100% - 2rem)); }
 .calendar-slot.past { color: var(--muted); background: #f1f3f1; border-color: var(--line); cursor: default; }
 .calendar-slot.selected:not(.busy):not(.past), .calendar-legend .selected { color: white; background: var(--accent); border-color: var(--accent); }
 .booking-calendar [data-message]:empty { display: none; }
+
+.equipment-filter { flex-basis: 100%; }
+.equipment-filter summary { cursor: pointer; font-weight: 650; color: var(--accent); }
+#equipment-filter { display: flex; flex-wrap: wrap; gap: .55rem 1rem; padding-top: .55rem; }
+#equipment-filter label { flex: 0 1 auto; }

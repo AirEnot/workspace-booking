@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import RowMapping, func, select, text
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.booking import Booking, Coworking, Payment, Room, RoomType
 
@@ -13,7 +13,9 @@ class AdminRepository:
 
     def rooms(self, active: bool | None, limit: int, offset: int) -> list[Room]:
         query = select(Room).options(
-            joinedload(Room.coworking), joinedload(Room.room_type)
+            joinedload(Room.coworking),
+            joinedload(Room.room_type),
+            selectinload(Room.inventory),
         )
         if active is not None:
             query = query.where(Room.is_active == active)

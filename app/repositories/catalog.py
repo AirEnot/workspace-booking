@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import not_, select
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy import func, not_, select
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
-from app.models.booking import Booking, Coworking, Room
+from app.models.booking import Booking, Coworking, Room, RoomEquipment
 
 
 class CatalogRepository:
@@ -17,12 +17,17 @@ class CatalogRepository:
         offset: int,
         starts_at: datetime | None = None,
         ends_at: datetime | None = None,
+        equipment_ids: tuple[int, ...] = (),
     ) -> list[Room]:
         query = (
             select(Room)
             .join(Room.coworking)
             .join(Room.room_type)
-            .options(contains_eager(Room.coworking), contains_eager(Room.room_type))
+            .options(
+                contains_eager(Room.coworking),
+                contains_eager(Room.room_type),
+                selectinload(Room.inventory),
+            )
             .where(Coworking.city == city, Coworking.is_active, Room.is_active)
             .order_by(Room.id)
             .limit(limit)
@@ -37,6 +42,17 @@ class CatalogRepository:
             )
             has_overlapping_booking = overlapping_bookings.exists()
             query = query.where(not_(has_overlapping_booking))
+        if equipment_ids:
+            matches = (
+                select(func.count())
+                .select_from(RoomEquipment)
+                .where(
+                    RoomEquipment.room_id == Room.id,
+                    RoomEquipment.equipment_id.in_(equipment_ids),
+                )
+                .scalar_subquery()
+            )
+            query = query.where(matches == len(equipment_ids))
         return list(self.session.scalars(query))
 
     def active_room_exists(self, room_id: int) -> bool:

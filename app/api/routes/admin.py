@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import AwareDatetime
 
 from app.api.deps import DB, require_admin
@@ -15,13 +15,17 @@ from app.schemas.admin import (
     RoomTypeCreate,
     RoomUpdate,
 )
+from app.schemas.catalog import EquipmentChoice, EquipmentItem
+from app.schemas.equipment import EquipmentName, InventoryUpdate
 from app.services.admin import AdminService
+from app.services.equipment import EquipmentService
 
 router = APIRouter(
     prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)]
 )
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
+RecordId = Annotated[int, Path(gt=0, le=2**63 - 1)]
 
 
 @router.get("/coworkings")
@@ -81,3 +85,32 @@ def revenue(
     db: DB, starts_at: AwareDatetime, ends_at: AwareDatetime
 ) -> list[BranchRevenue]:
     return AdminService(db).revenue(starts_at, ends_at)
+
+
+@router.post("/equipment", status_code=201)
+def create_equipment(data: EquipmentName, db: DB) -> EquipmentChoice:
+    return EquipmentService(db).create(data)
+
+
+@router.patch("/equipment/{equipment_id}")
+def rename_equipment(
+    equipment_id: RecordId, data: EquipmentName, db: DB
+) -> EquipmentChoice:
+    return EquipmentService(db).rename(equipment_id, data)
+
+
+@router.delete("/equipment/{equipment_id}", status_code=204)
+def delete_equipment(equipment_id: RecordId, db: DB) -> None:
+    EquipmentService(db).delete(equipment_id)
+
+
+@router.get("/rooms/{room_id}/equipment")
+def room_equipment(room_id: RecordId, db: DB) -> list[EquipmentItem]:
+    return EquipmentService(db).inventory(room_id)
+
+
+@router.put("/rooms/{room_id}/equipment")
+def update_room_equipment(
+    room_id: RecordId, data: InventoryUpdate, db: DB
+) -> list[EquipmentItem]:
+    return EquipmentService(db).update_inventory(room_id, data)

@@ -428,10 +428,81 @@ def test_admin_rooms(database: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             unused = client.post(
                 "admin/rooms", headers=admin, json={**data, "name": "Свободная"}
             ).json()["id"]
+            create_equipment = {"name": "Доска"}
+            assert (
+                client.post(
+                    "admin/equipment", headers=guest, json=create_equipment
+                ).status_code
+                == 403
+            )
+            created_equipment = client.post(
+                "admin/equipment", headers=admin, json=create_equipment
+            )
+            assert created_equipment.status_code == 201
+            equipment_id = created_equipment.json()["id"]
+            projector = next(
+                item
+                for item in client.get("equipment").json()
+                if item["name"] == "Проектор"
+            )
+            inventory_path = f"admin/rooms/{unused}/equipment"
+            items = [{"equipment_id": equipment_id, "quantity": 3}]
+            assert (
+                client.put(
+                    inventory_path, headers=guest, json={"items": items}
+                ).status_code
+                == 403
+            )
+            assigned = client.put(inventory_path, headers=admin, json={"items": items})
+            assert assigned.status_code == 200
+            assert assigned.json() == [{**items[0], "name": "Доска"}]
+            assert (
+                client.put(
+                    inventory_path, headers=admin, json={"items": items * 2}
+                ).status_code
+                == 422
+            )
+            params = [("city", "Москва"), ("equipment_id", str(equipment_id))]
+            assert [r["id"] for r in client.get("rooms", params=params).json()] == [
+                unused
+            ]
+            assert (
+                client.get(
+                    "rooms", params=[*params, ("equipment_id", str(projector["id"]))]
+                ).json()
+                == []
+            )
+            equipment_path = f"admin/equipment/{equipment_id}"
+            assert (
+                client.delete(equipment_path, headers=admin).json()["detail"]
+                == "equipment_in_use"
+            )
+            assert (
+                client.patch(
+                    equipment_path, headers=admin, json={"name": "Маркерная доска"}
+                ).status_code
+                == 200
+            )
+            assert (
+                client.get("rooms", params=params).json()[0]["equipment"][0]["name"]
+                == "Маркерная доска"
+            )
+            assert (
+                client.put(inventory_path, headers=admin, json={"items": []}).json()
+                == []
+            )
+            assert client.get("rooms", params=params).json() == []
+            assert (
+                client.put(
+                    inventory_path, headers=admin, json={"items": items}
+                ).status_code
+                == 200
+            )
             assert (
                 client.delete(f"admin/rooms/{unused}", headers=admin).status_code == 204
             )
             assert client.get(f"admin/rooms/{unused}", headers=admin).status_code == 404
+            assert client.delete(equipment_path, headers=admin).status_code == 204
     finally:
         del app.dependency_overrides[get_session]
 

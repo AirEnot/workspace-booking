@@ -78,6 +78,9 @@ class Room(Base):
     room_type_id: Mapped[int] = mapped_column(BigInteger(), ForeignKey("room_types.id"))
     coworking: Mapped[Coworking] = relationship()
     room_type: Mapped[RoomType] = relationship()
+    inventory: Mapped[list["RoomEquipment"]] = relationship(
+        order_by="RoomEquipment.equipment_id", passive_deletes="all"
+    )
     name: Mapped[str] = mapped_column(Text())
     capacity: Mapped[int] = mapped_column(Integer())
     hourly_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2))
@@ -97,6 +100,7 @@ class RoomEquipment(Base):
     equipment_id: Mapped[int] = mapped_column(
         BigInteger(), ForeignKey("equipment.id"), primary_key=True
     )
+    equipment: Mapped[Equipment] = relationship(lazy="joined")
     quantity: Mapped[int] = mapped_column(Integer())
     __table_args__ = (CheckConstraint("quantity > 0"),)
 
