@@ -8,9 +8,11 @@ from app.schemas.admin import (
     AdminBooking,
     AdminRoom,
     BranchChoice,
+    BranchCreate,
     BranchRevenue,
-    Choice,
     RoomCreate,
+    RoomTypeChoice,
+    RoomTypeCreate,
     RoomUpdate,
 )
 from app.services.admin import AdminService
@@ -28,8 +30,18 @@ def branches(db: DB) -> list[BranchChoice]:
 
 
 @router.get("/room-types")
-def room_types(db: DB) -> list[Choice]:
+def room_types(db: DB) -> list[RoomTypeChoice]:
     return AdminService(db).types()
+
+
+@router.post("/coworkings", status_code=201)
+def create_branch(data: BranchCreate, db: DB) -> BranchChoice:
+    return AdminService(db).create_branch(data)
+
+
+@router.post("/room-types", status_code=201)
+def create_room_type(data: RoomTypeCreate, db: DB) -> RoomTypeChoice:
+    return AdminService(db).create_type(data)
 
 
 @router.get("/rooms")

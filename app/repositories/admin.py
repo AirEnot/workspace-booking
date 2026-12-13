@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import RowMapping, func, select
+from sqlalchemy import RowMapping, func, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.booking import Booking, Coworking, Payment, Room, RoomType
@@ -38,6 +38,16 @@ class AdminRepository:
         return list(
             self.session.scalars(
                 select(Coworking).where(Coworking.is_active).order_by(Coworking.id)
+            )
+        )
+
+    def timezone_exists(self, name: str) -> bool:
+        return bool(
+            self.session.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = :name)"
+                ),
+                {"name": name},
             )
         )
 

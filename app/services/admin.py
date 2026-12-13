@@ -10,9 +10,11 @@ from app.schemas.admin import (
     AdminBooking,
     AdminRoom,
     BranchChoice,
+    BranchCreate,
     BranchRevenue,
-    Choice,
     RoomCreate,
+    RoomTypeChoice,
+    RoomTypeCreate,
     RoomUpdate,
 )
 
@@ -37,8 +39,32 @@ class AdminService:
     def branches(self) -> list[BranchChoice]:
         return [BranchChoice.model_validate(c) for c in self.repo.branches()]
 
-    def types(self) -> list[Choice]:
-        return [Choice.model_validate(t) for t in self.repo.types()]
+    def types(self) -> list[RoomTypeChoice]:
+        return [RoomTypeChoice.model_validate(t) for t in self.repo.types()]
+
+    def create_branch(self, data: BranchCreate) -> BranchChoice:
+        if not self.repo.timezone_exists(data.timezone):
+            raise HTTPException(422, "invalid_branch_timezone")
+        branch = Coworking(**data.model_dump())
+        self.session.add(branch)
+        self.session.flush()
+        result = BranchChoice.model_validate(branch)
+        self.session.commit()
+        return result
+
+    def create_type(self, data: RoomTypeCreate) -> RoomTypeChoice:
+        room_type = RoomType(name=data.name, description=data.description or None)
+        self.session.add(room_type)
+        try:
+            self.session.flush()
+            result = RoomTypeChoice.model_validate(room_type)
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise HTTPException(409, "room_type_name_in_use") from exc
+            raise
+        return result
 
     def bookings(self, limit: int, offset: int) -> list[AdminBooking]:
         return [
