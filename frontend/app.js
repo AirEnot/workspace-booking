@@ -8,8 +8,12 @@ const notice = document.querySelector("#notice");
 const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
 const statusName = { pending: "Ожидает оплаты", confirmed: "Подтверждена", cancelled: "Отменена" };
-const adminTabs = [["admin", "Помещения"], ["admin-branches", "Филиалы"], ["admin-types", "Типы помещений"],
+const adminTabs = [["admin", "Помещения"], ["admin-branches", "Филиалы"], ["admin-types", "Типы помещений"], ["admin-equipment", "Оборудование"],
   ["admin-bookings", "Все брони"], ["admin-revenue", "Отчёт"]];
+let selectedEquipment = [];
+const equipmentSummary = items => items.length
+  ? items.map(item => `${esc(item.name)} × ${esc(item.quantity)}`).join(", ")
+  : "—";
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const names = new Map();
 const sessionKey = "workspace-booking.access-token";
@@ -116,23 +120,36 @@ async function catalog() {
   screen.innerHTML = `<div class="hero"><h1>Найди своё рабочее пространство</h1>
     <p>Выбери переговорную или кабинет и забронируй помещение целиком.</p></div>
     <form class="panel toolbar" id="search">${field("Город", "city", "text", search.city, "required")}
-    ${intervalFields(search, false)}<button>Найти</button><div class="feedback" role="alert"></div></form>
+    ${intervalFields(search, false)}<button>Найти</button>
+    <details class="equipment-filter"><summary>Фильтр по оборудованию</summary><div id="equipment-filter"></div></details><div class="feedback" role="alert"></div></form>
     <p class="muted">Время показывается в часовом поясе ${esc(zone)}.</p><div id="results"></div>`;
   const form = screen.querySelector("#search");
   const results = screen.querySelector("#results");
+  const filter = form.querySelector("#equipment-filter");
+  const inventory = await api("/equipment");
+  selectedEquipment = selectedEquipment.filter(id => inventory.some(item => item.id === id));
+  filter.innerHTML = inventory.length ? inventory.map(item =>
+    `<label class="check"><input type="checkbox" name="equipment" value="${item.id}"
+      ${selectedEquipment.includes(item.id) ? "checked" : ""}> ${esc(item.name)}</label>`
+  ).join("") : '<p class="muted">Справочник оборудования пуст.</p>';
+  if (selectedEquipment.length) filter.closest("details").open = true;
   async function load(values, offset = 0) {
     const wanted = interval(values, true);
     const city = values.city.trim();
     if (!city) throw new Error("Укажи город.");
     Object.assign(search, values, { city });
     const limit = 12;
-    const rooms = await api("/rooms", { query: { city, ...wanted, offset, limit } });
+    const rooms = await api("/rooms", { query: new URLSearchParams([
+      ...Object.entries({ city, ...wanted, offset, limit }),
+      ...selectedEquipment.map(id => ["equipment_id", id]),
+    ]) });
     rooms.forEach(room => names.set(room.id, room.name));
     results.innerHTML = rooms.length ? `<div class="cards">${rooms.map(room => `
       <article class="card room-card"><div class="room-art">${esc(room.room_type)}</div>
       <div class="room-body"><h2>${esc(room.name)}</h2>
       <p class="muted">${esc(room.coworking)} · до ${esc(room.capacity)} чел.</p>
       <p class="money">${rub(room.hourly_rate)} / ч</p>
+      ${room.equipment.length ? `<p class="muted">Оснащение · ${equipmentSummary(room.equipment)}</p>` : ""}
       <button data-room="${room.id}">Забронировать</button></div></article>`).join("")}</div>`
       : '<p class="panel">Подходящих помещений нет. Измени город или время.</p>';
     results.querySelectorAll("[data-room]").forEach(button => {
@@ -153,7 +170,10 @@ async function catalog() {
     });
     pager(results, offset, limit, rooms.length, next => load(values, next));
   }
-  wireForm(form, load);
+  wireForm(form, values => {
+    selectedEquipment = Array.from(filter.querySelectorAll("input:checked"), input => Number(input.value));
+    return load(values);
+  });
   try { await load(search); } catch (error) { showError(error, form.querySelector(".feedback")); }
 }
 
@@ -278,6 +298,26 @@ async function admin(page, offset = 0, version = screenVersion) {
     };
     return;
   }
+  if (page === "admin-equipment") {
+    const items = await api("/equipment");
+    if (version !== screenVersion) return;
+    const reloadEquipment = () => admin(page, 0, version);
+    const equipmentField = name => field("Название", "name", "text", name, "required maxlength=200");
+    content.innerHTML = '<div class="section-head"><h2>Оборудование</h2><button id="new-equipment">Добавить вид</button></div>'
+      + table(["Вид", "Действия"], items.map(item => [esc(item.name), `<div class="actions">
+        <button class="secondary" data-rename="${item.id}">Переименовать</button>
+        <button class="danger" data-delete="${item.id}">Удалить</button></div>`]));
+    content.querySelector("#new-equipment").onclick = () => modal("Добавить вид оборудования", equipmentField(""),
+      "Создать", values => api("/admin/equipment", { method: "POST", data: values }), reloadEquipment);
+    for (const item of items) {
+      const path = "/admin/equipment/" + item.id;
+      content.querySelector(`[data-rename="${item.id}"]`).onclick = () => modal("Переименовать оборудование",
+        equipmentField(item.name), "Сохранить", values => api(path, { method: "PATCH", data: values }), reloadEquipment);
+      content.querySelector(`[data-delete="${item.id}"]`).onclick = () => modal("Удалить вид оборудования?",
+        `<p>${esc(item.name)}</p>`, "Удалить", () => api(path, { method: "DELETE" }), reloadEquipment);
+    }
+    return;
+  }
   if (page === "admin-revenue") {
     content.innerHTML = `<form class="panel toolbar">${intervalFields({}, true, 60)}<button>Показать отчёт</button></form>
       <p class="muted">Начало периода включается, конец исключается. Часовой пояс ${esc(zone)}.</p><div id="report"></div>`;
@@ -301,9 +341,10 @@ async function admin(page, offset = 0, version = screenVersion) {
   const rooms = await api("/admin/rooms", { query: { limit, offset } });
   if (version !== screenVersion) return;
   content.innerHTML = '<div class="section-head"><h2>Помещения</h2><button id="new-room">Добавить помещение</button></div>'
-    + table(["Комната", "Филиал", "Мест", "Тариф", "Статус", "Действия"], rooms.map(r => [
-      esc(r.name), esc(r.coworking), esc(r.capacity), rub(r.hourly_rate), r.is_active ? "Активна" : "Архив",
+    + table(["Комната", "Филиал", "Мест", "Тариф", "Статус", "Оснащение", "Действия"], rooms.map(r => [
+      esc(r.name), esc(r.coworking), esc(r.capacity), rub(r.hourly_rate), r.is_active ? "Активна" : "Архив", equipmentSummary(r.equipment),
       `<div class="actions" data-id="${r.id}"><button class="secondary" data-admin="edit">Изменить</button>
+      <button class="secondary" data-admin="equipment">Оснащение</button>
       <button class="secondary" data-admin="archive">${r.is_active ? "Архивировать" : "Восстановить"}</button>
       <button class="danger" data-admin="delete">Удалить</button></div>`,
     ]));
@@ -324,12 +365,31 @@ async function admin(page, offset = 0, version = screenVersion) {
     } catch (error) { showError(error); }
   };
   content.querySelectorAll("[data-admin]").forEach(button => {
-    button.onclick = () => {
+    button.onclick = async () => {
       const room = rooms.find(r => r.id === Number(button.closest("[data-id]").dataset.id));
       const path = "/admin/rooms/" + room.id;
       if (button.dataset.admin === "edit") {
         modal("Изменить помещение", fields(room), "Сохранить",
           values => api(path, { method: "PATCH", data: values }), () => reload());
+      } else if (button.dataset.admin === "equipment") {
+        try {
+          const [choices, equipped] = await Promise.all([api("/equipment"), api(path + "/equipment")]);
+          if (version !== screenVersion) return;
+          const fields = choices.map(item => field(esc(item.name), `quantity-${item.id}`, "number",
+            equipped.find(entry => entry.equipment_id === item.id)?.quantity ?? 0,
+            "required min=0 step=1 max=2147483647")).join("");
+          if (!fields) {
+            flash("Сначала добавь виды в разделе «Оборудование».");
+            return;
+          }
+          modal(`Оснащение · ${esc(room.name)}`, '<p class="muted">Укажи количество. Ноль убирает вид из комнаты.</p>' + fields,
+            "Сохранить", values => api(path + "/equipment", { method: "PUT", data: {
+              items: choices.map(item => ({
+                equipment_id: item.id,
+                quantity: Number(values[`quantity-${item.id}`]),
+              })).filter(item => item.quantity > 0),
+            } }), () => reload());
+        } catch (error) { showError(error); }
       } else if (button.dataset.admin === "archive") {
         modal(room.is_active ? "Архивировать помещение?" : "Восстановить помещение?",
           `<p>${esc(room.name)}</p>`, "Подтвердить",

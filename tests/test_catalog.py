@@ -17,6 +17,7 @@ def test_catalog_route() -> None:
             offset: int,
             starts_at: datetime | None,
             ends_at: datetime | None,
+            equipment_ids: tuple[int, ...],
         ) -> list[Room]:
             assert (city, limit, offset) == (" Москва ", 20, 0)
             return [

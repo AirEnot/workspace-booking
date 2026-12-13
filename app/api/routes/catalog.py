@@ -2,11 +2,12 @@ from datetime import UTC, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
-from app.api.deps import get_catalog_service
-from app.schemas.catalog import BusyInterval, RoomResponse
+from app.api.deps import DB, get_catalog_service
+from app.schemas.catalog import BusyInterval, EquipmentChoice, RoomResponse
 from app.services.catalog import CatalogService
+from app.services.equipment import EquipmentService
 
 router = APIRouter()
 
@@ -19,6 +20,9 @@ def list_rooms(
     ends_at: AwareDatetime | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    equipment_id: Annotated[
+        list[Annotated[int, Field(gt=0, le=2**63 - 1)]] | None, Query(max_length=100)
+    ] = None,
 ) -> list[RoomResponse]:
     if (starts_at is None) != (ends_at is None):
         raise HTTPException(422, "Укажите обе границы интервала")
@@ -29,7 +33,14 @@ def list_rooms(
             raise HTTPException(
                 422, "Нужен положительный интервал с шагом 30 минут и более"
             )
-    return service.rooms_in_city(city, limit, offset, starts_at, ends_at)
+    return service.rooms_in_city(
+        city,
+        limit,
+        offset,
+        starts_at,
+        ends_at,
+        tuple(dict.fromkeys(equipment_id or [])),
+    )
 
 
 @router.get("/rooms/{room_id}/availability")
@@ -44,3 +55,8 @@ def availability(
     if not timedelta(0) < ends_at - starts_at <= timedelta(days=8):
         raise HTTPException(422, "Укажите интервал длительностью до 8 дней")
     return service.availability(room_id, starts_at, ends_at)
+
+
+@router.get("/equipment")
+def equipment(db: DB) -> list[EquipmentChoice]:
+    return EquipmentService(db).list_choices()
