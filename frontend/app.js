@@ -19,6 +19,7 @@ const names = new Map();
 const sessionKey = "workspace-booking.access-token";
 let user = null;
 let screenVersion = 0;
+let stopCatalogRefresh = null;
 const search = { city: "Москва", starts_at: "", ends_at: "" };
 
 function esc(value) {
@@ -119,20 +120,83 @@ function navigation(page) {
 async function catalog() {
   screen.innerHTML = `<div class="hero"><h1>Найди своё рабочее пространство</h1>
     <p>Выбери переговорную или кабинет и забронируй помещение целиком.</p></div>
-    <form class="panel toolbar" id="search">${field("Город", "city", "text", search.city, "required")}
+    <form class="panel toolbar" id="search"><label>Город
+      <select name="city" required><option value="">Загрузка…</option></select></label>
     ${intervalFields(search, false)}<button>Найти</button>
     <details class="equipment-filter"><summary>Фильтр по оборудованию</summary><div id="equipment-filter"></div></details><div class="feedback" role="alert"></div></form>
     <p class="muted">Время показывается в часовом поясе ${esc(zone)}.</p><div id="results"></div>`;
   const form = screen.querySelector("#search");
   const results = screen.querySelector("#results");
   const filter = form.querySelector("#equipment-filter");
-  const inventory = await api("/equipment");
-  selectedEquipment = selectedEquipment.filter(id => inventory.some(item => item.id === id));
-  filter.innerHTML = inventory.length ? inventory.map(item =>
-    `<label class="check"><input type="checkbox" name="equipment" value="${item.id}"
-      ${selectedEquipment.includes(item.id) ? "checked" : ""}> ${esc(item.name)}</label>`
-  ).join("") : '<p class="muted">Справочник оборудования пуст.</p>';
-  if (selectedEquipment.length) filter.closest("details").open = true;
+  const details = filter.closest("details");
+  const cityInput = form.elements.namedItem("city");
+  const submit = form.querySelector('button');
+  let displayedCities = "";
+  let displayedEquipment = "";
+  let refreshing = false;
+
+  async function refreshOptions() {
+    if (refreshing || !form.isConnected) return;
+    refreshing = true;
+    try {
+      const [cities, inventory] = await Promise.all([
+        api("/cities", { cache: "no-store" }),
+        api("/equipment", { cache: "no-store" }),
+      ]);
+      if (!form.isConnected) return;
+
+      const citySignature = JSON.stringify(cities);
+      if (citySignature !== displayedCities) {
+        const previous = cityInput.value || search.city;
+        cityInput.replaceChildren(...cities.map(city => new Option(city, city)));
+        if (cities.includes(previous)) cityInput.value = previous;
+        if (!cities.length) cityInput.add(new Option("Нет доступных городов", ""));
+        displayedCities = citySignature;
+      }
+
+      const equipmentSignature = JSON.stringify(inventory);
+      if (equipmentSignature !== displayedEquipment) {
+        const checked = displayedEquipment ? checkedEquipment() : selectedEquipment;
+        const focused = document.activeElement?.closest("#equipment-filter input")?.value;
+        selectedEquipment = selectedEquipment.filter(id => inventory.some(item => item.id === id));
+        filter.innerHTML = inventory.length ? inventory.map(item =>
+          `<label class="check"><input type="checkbox" name="equipment" value="${item.id}"
+            ${checked.includes(item.id) ? "checked" : ""}> ${esc(item.name)}</label>`
+        ).join("") : '<p class="muted">Справочник оборудования пуст.</p>';
+        if (focused) Array.from(filter.querySelectorAll("input")).find(input => input.value === focused)?.focus();
+        displayedEquipment = equipmentSignature;
+      }
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  function checkedEquipment() {
+    return Array.from(filter.querySelectorAll("input:checked"), input => Number(input.value));
+  }
+
+  function refreshVisibleOptions() {
+    if (document.hidden) return;
+    refreshOptions().catch(() => {
+      // Keep the last working options. Refresh again on the next visit or timer tick.
+    });
+  }
+
+  submit.disabled = true;
+  await refreshOptions();
+  if (!form.isConnected) return;
+  submit.disabled = false;
+  if (selectedEquipment.length) details.open = true;
+  details.addEventListener("toggle", () => { if (details.open) refreshVisibleOptions(); });
+  window.addEventListener("focus", refreshVisibleOptions);
+  document.addEventListener("visibilitychange", refreshVisibleOptions);
+  const refreshTimer = setInterval(refreshVisibleOptions, 5000);
+  stopCatalogRefresh = () => {
+    clearInterval(refreshTimer);
+    window.removeEventListener("focus", refreshVisibleOptions);
+    document.removeEventListener("visibilitychange", refreshVisibleOptions);
+  };
+
   async function load(values, offset = 0) {
     const wanted = interval(values, true);
     const city = values.city.trim();
@@ -171,10 +235,15 @@ async function catalog() {
     pager(results, offset, limit, rooms.length, next => load(values, next));
   }
   wireForm(form, values => {
-    selectedEquipment = Array.from(filter.querySelectorAll("input:checked"), input => Number(input.value));
+    selectedEquipment = checkedEquipment();
     return load(values);
   });
-  try { await load(search); } catch (error) { showError(error, form.querySelector(".feedback")); }
+  if (!cityInput.value) {
+    results.innerHTML = '<p class="panel">Каталог пока пуст. Города появятся после добавления филиалов.</p>';
+    return;
+  }
+  try { await load({ ...search, city: cityInput.value }); }
+  catch (error) { showError(error, form.querySelector(".feedback")); }
 }
 
 function auth(register) {
@@ -405,6 +474,8 @@ async function admin(page, offset = 0, version = screenVersion) {
 
 async function render() {
   const version = ++screenVersion;
+  stopCatalogRefresh?.();
+  stopCatalogRefresh = null;
   dialog.close();
   const page = location.hash.slice(1) || "catalog";
   const adminPage = adminTabs.some(([id]) => id === page);

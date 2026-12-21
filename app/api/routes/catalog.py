@@ -12,6 +12,15 @@ from app.services.equipment import EquipmentService
 router = APIRouter()
 
 
+@router.get("/cities")
+def cities(
+    response: Response,
+    service: Annotated[CatalogService, Depends(get_catalog_service)],
+) -> list[str]:
+    response.headers["Cache-Control"] = "no-store"
+    return service.cities()
+
+
 @router.get("/rooms")
 def list_rooms(
     city: Annotated[str, Query(min_length=1)],
@@ -60,5 +69,6 @@ def availability(
 
 
 @router.get("/equipment")
-def equipment(db: DB) -> list[EquipmentChoice]:
+def equipment(db: DB, response: Response) -> list[EquipmentChoice]:
+    response.headers["Cache-Control"] = "no-store"
     return EquipmentService(db).list_choices()

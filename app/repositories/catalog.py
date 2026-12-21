@@ -10,6 +10,15 @@ class CatalogRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    def cities(self) -> list[str]:
+        query = (
+            select(Coworking.city)
+            .where(Coworking.is_active)
+            .distinct()
+            .order_by(Coworking.city)
+        )
+        return list(self.session.scalars(query))
+
     def list_active(
         self,
         city: str,
