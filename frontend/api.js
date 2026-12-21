@@ -26,7 +26,7 @@ export function setToken(value) {
   token = value;
 }
 
-export async function api(path, { method = "GET", data, query } = {}) {
+export async function api(path, { method = "GET", data, query, cache } = {}) {
   const params = query ? "?" + new URLSearchParams(query) : "";
   const headers = {};
   if (token) headers.Authorization = "Bearer " + token;
@@ -34,7 +34,7 @@ export async function api(path, { method = "GET", data, query } = {}) {
   let response;
   try {
     response = await fetch("/api/v1" + path + params, {
-      method, headers, body: data === undefined ? undefined : JSON.stringify(data),
+      method, headers, cache, body: data === undefined ? undefined : JSON.stringify(data),
     });
   } catch {
     throw new Error("Сервер недоступен. Попробуй ещё раз.");

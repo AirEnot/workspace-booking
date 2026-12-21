@@ -253,8 +253,20 @@ def test_personal_bookings_api(
                 client.get(detail, headers=alice_headers).json()["status"]
                 == "confirmed"
             )
+            availability_path = f"/api/v1/rooms/{room_id}/availability"
+            busy = client.get(
+                availability_path, headers=bob_headers, params=interval(2)
+            )
+            assert busy.status_code == 200
+            assert busy.headers["cache-control"] == "no-store"
+            assert len(busy.json()) == 1
             cancelled = client.post(detail + "/cancel", headers=alice_headers)
             assert cancelled.json()["status"] == "cancelled"
+            released = client.get(
+                availability_path, headers=bob_headers, params=interval(2)
+            )
+            assert released.status_code == 200
+            assert released.json() == []
             refund = client.get(detail + "/payment", headers=alice_headers).json()
             assert refund["status"] == "refunded" and refund["refunded_at"]
             assert client.post(pay, headers=alice_headers).status_code == 409
