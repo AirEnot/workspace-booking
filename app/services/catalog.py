@@ -10,6 +10,9 @@ class CatalogService:
     def __init__(self, repository: CatalogRepository) -> None:
         self.repository = repository
 
+    def cities(self) -> list[str]:
+        return self.repository.cities()
+
     def rooms_in_city(
         self,
         city: str,

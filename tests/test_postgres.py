@@ -360,6 +360,16 @@ def test_admin_rooms(database: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             assert branch_response.status_code == 201
             branch = branch_response.json()
             assert branch in client.get("admin/coworkings", headers=admin).json()
+            assert client.get("cities").json() == ["Москва"]
+            assert (
+                client.post(
+                    "admin/coworkings",
+                    headers=admin,
+                    json={**branch_payload, "city": "Казань"},
+                ).status_code
+                == 201
+            )
+            assert client.get("cities").json() == ["Казань", "Москва"]
             kind_payload = {
                 "name": "Кабинет",
                 "description": "Для индивидуальной работы",
