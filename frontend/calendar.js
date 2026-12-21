@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 
+const refreshInterval = 5000;
 const halfHour = 30 * 60 * 1000;
 const dayLabel = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "short" });
 const dateLabel = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
@@ -19,6 +20,7 @@ function monday(date) {
 }
 
 export function mountCalendar(form, roomId) {
+  const dialog = form.closest("dialog");
   const start = form.elements.namedItem("starts_at");
   const end = form.elements.namedItem("ends_at");
   const root = form.querySelector(".booking-calendar");
@@ -41,6 +43,7 @@ export function mountCalendar(form, roomId) {
   let anchor = null;
   let busy = [];
   let generation = 0;
+  let loading = false;
   let slots = [];
   let activeSlot = null;
 
@@ -62,6 +65,18 @@ export function mountCalendar(form, roomId) {
     if (moveFocus) slot.button.focus();
   }
 
+  function updateSlot(slot) {
+    const { button, time } = slot;
+    const occupied = busy.some(item => item.start < time + halfHour && item.end > time);
+    const past = time <= Date.now();
+    const state = occupied ? "Занято" : past ? "Прошедшее время" : "Свободно";
+    slot.unavailable = occupied || past;
+    button.classList.toggle("busy", occupied);
+    button.classList.toggle("past", past && !occupied);
+    button.setAttribute("aria-label", `${dayLabel.format(time)}, ${button.textContent}, ${state}`);
+    button.setAttribute("aria-disabled", String(slot.unavailable));
+  }
+
   function choose(slot) {
     if (slot.unavailable) return;
     const left = anchor === null ? slot.time : Math.min(anchor, slot.time);
@@ -77,20 +92,29 @@ export function mountCalendar(form, roomId) {
     paint();
   }
 
-  async function load() {
+  async function load({ background = false } = {}) {
+    if (background && (loading || !dialog.open || document.hidden)) return;
     const request = ++generation;
+    loading = true;
     const next = addDays(week, 7);
-    label.textContent = `${dateLabel.format(week)} — ${dateLabel.format(addDays(week, 6))}`;
-    message.textContent = "Загружаем занятость…";
-    days.replaceChildren();
-    slots = [];
-    activeSlot = null;
+    if (!background) {
+      label.textContent = `${dateLabel.format(week)} — ${dateLabel.format(addDays(week, 6))}`;
+      message.textContent = "Загружаем занятость…";
+      days.replaceChildren();
+      slots = [];
+      activeSlot = null;
+    }
     try {
       const rows = await api(`/rooms/${roomId}/availability`, {
         query: { starts_at: week.toISOString(), ends_at: next.toISOString() },
+        cache: "no-store",
       });
-      if (request !== generation || !root.isConnected) return;
+      if (request !== generation || !root.isConnected || !dialog.open) return;
       busy = rows.map(row => ({ start: Date.parse(row.starts_at), end: Date.parse(row.ends_at) }));
+      if (background && slots.length) {
+        slots.forEach(updateSlot);
+        return;
+      }
       for (let day = 0; day < 7; day++) {
         const date = addDays(week, day);
         const column = document.createElement("section");
@@ -98,17 +122,13 @@ export function mountCalendar(form, roomId) {
         heading.textContent = dayLabel.format(date);
         column.append(heading);
         for (let time = +date, row = 0; time < +addDays(week, day + 1); time += halfHour, row++) {
-          const occupied = busy.some(item => item.start < time + halfHour && item.end > time);
-          const past = time <= Date.now();
           const button = document.createElement("button");
-          const slot = { time, row, day, button, unavailable: occupied || past };
-          const state = occupied ? "Занято" : past ? "Прошедшее время" : "Свободно";
+          const slot = { time, row, day, button, unavailable: false };
           button.type = "button";
-          button.className = "calendar-slot" + (occupied ? " busy" : past ? " past" : "");
+          button.className = "calendar-slot";
           button.tabIndex = -1;
           button.textContent = timeLabel.format(time);
-          button.setAttribute("aria-label", `${dayLabel.format(date)}, ${button.textContent}, ${state}`);
-          button.setAttribute("aria-disabled", String(slot.unavailable));
+          updateSlot(slot);
           button.onclick = () => { focusSlot(slot, false); choose(slot); };
           button.onkeydown = event => {
             const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
@@ -128,14 +148,16 @@ export function mountCalendar(form, roomId) {
       if (initial) viewport.scrollTop = Math.max(0, initial.button.offsetTop - viewport.offsetTop - 65);
       message.textContent = "";
     } catch (error) {
-      if (request !== generation || !root.isConnected) return;
+      if (request !== generation || !root.isConnected || !dialog.open || (background && slots.length)) return;
       message.textContent = error.message + " ";
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "secondary";
       retry.textContent = "Повторить";
-      retry.onclick = load;
+      retry.onclick = () => load();
       message.append(retry);
+    } finally {
+      if (request === generation) loading = false;
     }
   }
 
@@ -153,5 +175,15 @@ export function mountCalendar(form, roomId) {
       paint();
     });
   }
+  const refresh = () => load({ background: true });
+  const timer = setInterval(refresh, refreshInterval);
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  dialog.addEventListener("close", () => {
+    generation++;
+    clearInterval(timer);
+    window.removeEventListener("focus", refresh);
+    document.removeEventListener("visibilitychange", refresh);
+  }, { once: true });
   load();
 }
